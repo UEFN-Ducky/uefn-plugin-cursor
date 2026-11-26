@@ -25,6 +25,27 @@ def test_npm_argv_skips_cmd(tmp_path, monkeypatch):
         assert kw.get("startupinfo") is not None
 
 
+def test_darwin_install_and_node_lookup(tmp_path, monkeypatch):
+    """macOS: Cursor's install script through sh, and npm runs through a plain `node` (no .exe)."""
+    import sys
+
+    import cursor_login
+
+    with monkeypatch.context() as m:  # os.name only while no Path is made (pathlib reads it)
+        m.setattr(cursor_login.os, "name", "posix")
+        m.setattr(sys, "platform", "darwin")
+        assert cursor_login._install_argv() == ["sh", "-c", "curl https://cursor.com/install -fsS | bash"]
+        assert cursor_login._hidden() == {}
+        assert hidden_run_kwargs() == {}
+    node = tmp_path / "node"
+    node.write_bytes(b"")
+    cli = tmp_path / "node_modules" / "npm" / "bin" / "npm-cli.js"
+    cli.parent.mkdir(parents=True)
+    cli.write_text("", encoding="utf-8")
+    monkeypatch.setattr("cli_update.shutil.which", lambda _name: None)
+    assert npm_argv(str(tmp_path / "npm"), ["install"])[:2] == [str(node), str(cli)]
+
+
 def test_plugin_wires_sdk_refresh():
     init = Path(__file__).with_name("__init__.py").read_text(encoding="utf-8")
     updater = Path(__file__).with_name("cli_update.py").read_text(encoding="utf-8")
