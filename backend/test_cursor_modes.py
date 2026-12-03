@@ -13,8 +13,14 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-from backend.agent.coding_agents import base
-from backend.agent.coding_agents.proc_exec import ProcResult
+try:
+    from backend.plugin_api import base
+except ImportError:  # app older than backend.plugin_api
+    from backend.agent.coding_agents import base
+try:
+    from backend.plugin_api import ProcResult
+except ImportError:  # app older than backend.plugin_api
+    from backend.agent.coding_agents.proc_exec import ProcResult
 
 
 def load_adapter(monkeypatch, name="_cursor_modes"):
@@ -29,8 +35,14 @@ def load_adapter(monkeypatch, name="_cursor_modes"):
 @pytest.fixture
 def launch(monkeypatch, tmp_path):
     a = load_adapter(monkeypatch)
-    from backend.agent import secrets
-    from frontend.ui_web import conversation_attachments
+    try:
+        from backend.plugin_api import secrets
+    except ImportError:  # app older than backend.plugin_api
+        from backend.agent import secrets
+    try:
+        from backend.plugin_api import conversation_attachments
+    except ImportError:  # app older than backend.plugin_api
+        from frontend.ui_web import conversation_attachments
     monkeypatch.setattr(secrets, "get_key", lambda *args: "synthetic-key")
     monkeypatch.setattr(conversation_attachments, "chat_attachments_dir", lambda *args, **kw: None)
     monkeypatch.setattr(a, "which_cli", lambda *args: "mock-node")
@@ -86,8 +98,14 @@ def test_modes_and_metadata(launch, session, mode, canonical):
 @pytest.mark.parametrize("session", ["", "prior-session"])
 def test_refusal_precedes_every_side_effect(launch, monkeypatch, mode, cancelled, session):
     def forbidden(*args, **kwargs): raise AssertionError("side effect before refusal")
-    from backend.agent import secrets
-    from frontend.ui_web import conversation_attachments
+    try:
+        from backend.plugin_api import secrets
+    except ImportError:  # app older than backend.plugin_api
+        from backend.agent import secrets
+    try:
+        from backend.plugin_api import conversation_attachments
+    except ImportError:  # app older than backend.plugin_api
+        from frontend.ui_web import conversation_attachments
     for name in ("_ducky_preflight", "_read_ducky_mcp_config", "which_cli", "_cursor_sdk_sandbox", "_cached_model_row", "coding_agents_tmp_dir", "run_streaming_process"):
         monkeypatch.setattr(launch.a, name, forbidden)
     monkeypatch.setattr(secrets, "get_key", forbidden)
@@ -113,7 +131,10 @@ def test_core_refusal_and_six_turn_sequence(launch):
 @pytest.mark.parametrize("boundary", ["config", "key", "node", "setup", "model", "helper", "process", "cancel", "timeout", "error", "reset"])
 @pytest.mark.parametrize("session", ["", "prior-session"])
 def test_all_returns_have_authoritative_modes(launch, monkeypatch, boundary, session):
-    from backend.agent import secrets
+    try:
+        from backend.plugin_api import secrets
+    except ImportError:  # app older than backend.plugin_api
+        from backend.agent import secrets
     kwargs = {}
     def fail(*args, **kw): raise RuntimeError("PRIVATE_SYNTHETIC")
     if boundary == "config": launch.config.write_bytes(b"\xff\xfe\x80")
@@ -179,7 +200,10 @@ def historical_classes():
 @pytest.mark.parametrize("caps_new,result_new,helper", list(itertools.product([False, True], repeat=3)))
 @pytest.mark.parametrize("session", ["", "prior-session"])
 def test_actual_host_loader_registration_mixed_hosts(launch, monkeypatch, historical_classes, caps_new, result_new, helper, session):
-    from backend.uefn_plugins import host
+    try:
+        from backend.plugin_api import host
+    except ImportError:  # app older than backend.plugin_api
+        from backend.uefn_plugins import host
     legacy = types.ModuleType(base.__name__)
     legacy.CodingAgentCapabilities = base.CodingAgentCapabilities if caps_new else historical_classes["CodingAgentCapabilities"]
     legacy.CodingAgentLaunchResult = base.CodingAgentLaunchResult if result_new else historical_classes["CodingAgentLaunchResult"]
@@ -389,8 +413,14 @@ def test_ducky_connection_failure_on_stderr(launch, mode):
 @pytest.mark.parametrize("session", ["", "prior-session"])
 @pytest.mark.parametrize("mode", ["agent", "ask", "plan"])
 def test_cold_server_then_first_cursor_tool(launch, monkeypatch, session, mode):
-    from backend.agent.coding_agents import readiness
-    from backend.bridge import shared_mcp
+    try:
+        from backend.plugin_api import readiness
+    except ImportError:  # app older than backend.plugin_api
+        from backend.agent.coding_agents import readiness
+    try:
+        from backend.plugin_api import shared_mcp
+    except ImportError:  # app older than backend.plugin_api
+        from backend.bridge import shared_mcp
     now, tools = [0.0], []
     monkeypatch.setattr(readiness.time, "monotonic", lambda: now[0])
     monkeypatch.setattr(readiness.time, "sleep", lambda n: now.__setitem__(0, now[0]+n))
@@ -479,7 +509,10 @@ def test_login_account_signs_the_chat_folder_in(launch, tmp_path):
 
 
 def test_account_hooks(monkeypatch, tmp_path):
-    from backend.agent import accounts
+    try:
+        from backend.plugin_api import accounts
+    except ImportError:  # app older than backend.plugin_api
+        from backend.agent import accounts
     a = load_adapter(monkeypatch, "_cursor_accounts")
     p = importlib.import_module("_cursor_accounts.cursor_accounts")
     monkeypatch.setattr(accounts, "list_accounts", lambda _p: [
@@ -571,7 +604,10 @@ def test_missing_cli_installs_first(monkeypatch):
 
 @pytest.fixture
 def two_keys(launch, monkeypatch, tmp_path):
-    from backend.agent import accounts
+    try:
+        from backend.plugin_api import accounts
+    except ImportError:  # app older than backend.plugin_api
+        from backend.agent import accounts
     hooks = importlib.import_module("_cursor_modes.cursor_accounts")
     monkeypatch.setattr(accounts, "_data_root", lambda: tmp_path / "data")
     monkeypatch.setattr(accounts, "_agent_reg", lambda _id: {"account_env": hooks.account_env})

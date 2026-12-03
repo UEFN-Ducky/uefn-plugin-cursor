@@ -25,13 +25,19 @@ def plugin_package_version() -> str:
 
 
 def stamp_path() -> Path:
-    from frontend.settings import default_app_data_dir
+    try:
+        from backend.plugin_api import default_app_data_dir
+    except ImportError:  # app older than backend.plugin_api
+        from frontend.settings import default_app_data_dir
 
     return default_app_data_dir() / "coding_agents" / "cursor_sdk_plugin.json"
 
 
 def sdk_installed_stamp() -> Path:
-    from frontend.settings import default_app_data_dir
+    try:
+        from backend.plugin_api import default_app_data_dir
+    except ImportError:  # app older than backend.plugin_api
+        from frontend.settings import default_app_data_dir
 
     return default_app_data_dir() / "coding_agents" / "cursor_sdk" / ".installed"
 

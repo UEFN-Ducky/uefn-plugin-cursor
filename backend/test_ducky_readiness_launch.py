@@ -48,8 +48,14 @@ def launch(tmp_path, monkeypatch):
     for name in ("which_cli", "_cursor_sdk_sandbox", "run_streaming_process", "run_cli_in_terminal"):
         monkeypatch.setattr(adapter, name, forbidden, raising=False)
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
-    from backend.agent import secrets
-    from frontend.ui_web import conversation_attachments
+    try:
+        from backend.plugin_api import secrets
+    except ImportError:  # app older than backend.plugin_api
+        from backend.agent import secrets
+    try:
+        from backend.plugin_api import conversation_attachments
+    except ImportError:  # app older than backend.plugin_api
+        from frontend.ui_web import conversation_attachments
     monkeypatch.setattr(secrets, "get_key", lambda _: "synthetic-key")
     monkeypatch.setattr(conversation_attachments, "chat_attachments_dir", forbidden)
     events = []
@@ -133,7 +139,10 @@ def test_cancel_preflight(tmp_path, monkeypatch, launch, session, during):
     {"type": "sse", "url": "http://example.invalid/sse"},
 ])
 def test_valid_snapshot(tmp_path, monkeypatch, launch, session, server):
-    from backend.agent.coding_agents.proc_exec import ProcResult
+    try:
+        from backend.plugin_api import ProcResult
+    except ImportError:  # app older than backend.plugin_api
+        from backend.agent.coding_agents.proc_exec import ProcResult
     path = tmp_path / "mcp.json"
     path.write_text(json.dumps({"mcpServers": {"uefn": server}}), encoding="utf-8")
     monkeypatch.setattr(adapter, "which_cli", lambda *_: "node")
@@ -156,7 +165,10 @@ def test_valid_snapshot(tmp_path, monkeypatch, launch, session, server):
 
 @pytest.mark.parametrize("session", ["", "previous-session"])
 def test_no_key_rejects_terminal(tmp_path, monkeypatch, launch, session):
-    from backend.agent import secrets
+    try:
+        from backend.plugin_api import secrets
+    except ImportError:  # app older than backend.plugin_api
+        from backend.agent import secrets
     monkeypatch.setattr(secrets, "get_key", lambda _: "")
     path = tmp_path / "mcp.json"
     path.write_text(json.dumps(VALID), encoding="utf-8")
@@ -167,7 +179,10 @@ def test_no_key_rejects_terminal(tmp_path, monkeypatch, launch, session):
 
 @pytest.mark.parametrize("session", ["", "previous-session"])
 def test_sdk_unavailable_no_fallback(tmp_path, monkeypatch, launch, session):
-    from frontend.ui_web import conversation_attachments
+    try:
+        from backend.plugin_api import conversation_attachments
+    except ImportError:  # app older than backend.plugin_api
+        from frontend.ui_web import conversation_attachments
     monkeypatch.setattr(conversation_attachments, "chat_attachments_dir", lambda *a, **kw: None)
     monkeypatch.setattr(adapter, "which_cli", lambda *_: None)
     path = tmp_path / "mcp.json"
@@ -179,7 +194,10 @@ def test_sdk_unavailable_no_fallback(tmp_path, monkeypatch, launch, session):
 
 @pytest.mark.parametrize("session", ["", "previous-session"])
 def test_cancel_wins_over_sdk_unavailable(tmp_path, monkeypatch, launch, session):
-    from backend.agent.coding_agents.proc_exec import ProcResult
+    try:
+        from backend.plugin_api import ProcResult
+    except ImportError:  # app older than backend.plugin_api
+        from backend.agent.coding_agents.proc_exec import ProcResult
     path = tmp_path / "mcp.json"
     path.write_text(json.dumps(VALID), encoding="utf-8")
     monkeypatch.setattr(adapter, "which_cli", lambda *_: "node")
@@ -195,7 +213,10 @@ def test_cancel_wins_over_sdk_unavailable(tmp_path, monkeypatch, launch, session
 @pytest.mark.parametrize("session", ["", "previous-session"])
 @pytest.mark.parametrize("boundary", ["setup", "process", "cancel_setup", "abort", "resource_error"])
 def test_sdk_failure_boundaries(tmp_path, monkeypatch, launch, session, boundary):
-    from backend.agent.coding_agents.proc_exec import ProcResult
+    try:
+        from backend.plugin_api import ProcResult
+    except ImportError:  # app older than backend.plugin_api
+        from backend.agent.coding_agents.proc_exec import ProcResult
     path = tmp_path / "mcp.json"
     path.write_text(json.dumps(VALID), encoding="utf-8")
     cancel = threading.Event()
@@ -288,8 +309,14 @@ export const Agent = {
 
 @pytest.fixture
 def native_launch(tmp_path, monkeypatch, launch):
-    from backend.agent.coding_agents.proc_exec import ProcResult
-    from frontend.ui_web import conversation_attachments
+    try:
+        from backend.plugin_api import ProcResult
+    except ImportError:  # app older than backend.plugin_api
+        from backend.agent.coding_agents.proc_exec import ProcResult
+    try:
+        from backend.plugin_api import conversation_attachments
+    except ImportError:  # app older than backend.plugin_api
+        from frontend.ui_web import conversation_attachments
     node = shutil.which("node")
     assert node
     package = tmp_path / "node_modules/@cursor/sdk"
@@ -403,7 +430,10 @@ def test_network_not_found_words_do_not_clear_session(native_launch, monkeypatch
 
 
 def test_missing_node_actionable_public_message(tmp_path, monkeypatch, launch):
-    from frontend.ui_web import conversation_attachments
+    try:
+        from backend.plugin_api import conversation_attachments
+    except ImportError:  # app older than backend.plugin_api
+        from frontend.ui_web import conversation_attachments
     monkeypatch.setattr(conversation_attachments, "chat_attachments_dir", lambda *a, **k: None)
     monkeypatch.setattr(adapter, "which_cli", lambda *a: None)
     path = tmp_path / "mcp.json"
@@ -414,7 +444,10 @@ def test_missing_node_actionable_public_message(tmp_path, monkeypatch, launch):
 
 @pytest.mark.parametrize("has_key,node,available", [(False, True, False), (True, False, False), (True, True, True)])
 def test_detection_matches_supported_route(monkeypatch, launch, has_key, node, available):
-    from backend.agent import secrets
+    try:
+        from backend.plugin_api import secrets
+    except ImportError:  # app older than backend.plugin_api
+        from backend.agent import secrets
     monkeypatch.setattr(secrets, "has_key", lambda *a: has_key)
     monkeypatch.setattr(adapter, "coding_agent_cfg", lambda *a: {})
     monkeypatch.setattr(adapter, "which_cli", lambda name, *a: "binary" if name in ("cursor-agent", "agent") or node else None)
@@ -433,7 +466,10 @@ def test_older_app_registration_and_agent_launch(native_launch, monkeypatch, tmp
     # Model the published base without the new mode helpers/constructor fields.
     # Import the actual plugin and use its registered factory, not a helper alone.
     import dataclasses
-    from backend.agent.coding_agents import base
+    try:
+        from backend.plugin_api import base
+    except ImportError:  # app older than backend.plugin_api
+        from backend.agent.coding_agents import base
     legacy = types.ModuleType(base.__name__)
     removed = {"supported_modes", "requested_mode", "effective_mode"}
     for name in ("CodingAgentCapabilities", "CodingAgentInfo", "CodingAgentLaunchResult"):
@@ -493,7 +529,10 @@ def test_older_app_registration_and_agent_launch(native_launch, monkeypatch, tmp
 
 @pytest.mark.parametrize("boundary", ["setup_none", "setup_raise", "process_raise", "sdk_missing"])
 def test_setup_failure_public_recovery(native_launch, monkeypatch, boundary):
-    from backend.agent.coding_agents.proc_exec import ProcResult
+    try:
+        from backend.plugin_api import ProcResult
+    except ImportError:  # app older than backend.plugin_api
+        from backend.agent.coding_agents.proc_exec import ProcResult
     def fail(*a, **kw):
         raise RuntimeError(MARKER)
     if boundary.startswith("setup"):
@@ -509,7 +548,10 @@ def test_setup_failure_public_recovery(native_launch, monkeypatch, boundary):
 
 @pytest.mark.parametrize("code,diagnostic", [(1, adapter._SESSION_RESET), (3, "expired not found " + MARKER)])
 def test_only_typed_runner_signal_clears_session(native_launch, monkeypatch, code, diagnostic):
-    from backend.agent.coding_agents.proc_exec import ProcResult
+    try:
+        from backend.plugin_api import ProcResult
+    except ImportError:  # app older than backend.plugin_api
+        from backend.agent.coding_agents.proc_exec import ProcResult
     monkeypatch.setattr(adapter, "run_streaming_process", lambda **kw:
                         ProcResult(returncode=code, stderr_tail=diagnostic))
     result = native_launch("original-session")
@@ -519,7 +561,10 @@ def test_only_typed_runner_signal_clears_session(native_launch, monkeypatch, cod
 
 @pytest.mark.parametrize("status", ["cancelled", "timeout"])
 def test_structured_status_preserved_and_sanitized(native_launch, monkeypatch, status):
-    from backend.agent.coding_agents.proc_exec import ProcResult
+    try:
+        from backend.plugin_api import ProcResult
+    except ImportError:  # app older than backend.plugin_api
+        from backend.agent.coding_agents.proc_exec import ProcResult
     def process(**kw):
         kw["on_line"](json.dumps({"type": "done", "status": status,
                                  "error": {"message": MARKER}}))
@@ -570,7 +615,10 @@ def test_exit_zero_success_still_preserves_answer(native_launch, monkeypatch, se
     (False, False, 1, "expired not found", "error", "original-session"),
 ])
 def test_partial_content_does_not_change_terminal_precedence(native_launch, monkeypatch, cancelled, timed_out, code, diagnostic, status, session):
-    from backend.agent.coding_agents.proc_exec import ProcResult
+    try:
+        from backend.plugin_api import ProcResult
+    except ImportError:  # app older than backend.plugin_api
+        from backend.agent.coding_agents.proc_exec import ProcResult
     def process(**kw):
         kw["on_line"](json.dumps({"type":"text_delta", "text":"legitimate partial answer"}))
         return ProcResult(returncode=code, stderr_tail=diagnostic,
@@ -622,7 +670,10 @@ export const Agent={async create(o){seen("create",o);return agent},async resume(
 
 
 def _kind(message):
-    from frontend.usage_events import kind_of
+    try:
+        from backend.plugin_api import kind_of
+    except ImportError:  # app older than backend.plugin_api
+        from frontend.usage_events import kind_of
     return kind_of(message)
 
 
@@ -637,7 +688,10 @@ def test_signin_or_no_key_needs_login(tmp_path, monkeypatch, launch, auth):
 
 
 def test_no_model_error_is_not_bad_request(tmp_path, monkeypatch, launch):
-    from frontend.ui_web import conversation_attachments
+    try:
+        from backend.plugin_api import conversation_attachments
+    except ImportError:  # app older than backend.plugin_api
+        from frontend.ui_web import conversation_attachments
     monkeypatch.setattr(conversation_attachments, "chat_attachments_dir", lambda *a, **k: None)
     path = tmp_path / "mcp.json"
     path.write_text(json.dumps(VALID))
@@ -656,7 +710,10 @@ def test_sdk_setup_error_has_mapped_kind(native_launch, monkeypatch):
 
 @pytest.mark.parametrize("via", ["signal", "done_error"])
 def test_sdk_401_needs_login(native_launch, monkeypatch, via):
-    from backend.agent.coding_agents.proc_exec import ProcResult
+    try:
+        from backend.plugin_api import ProcResult
+    except ImportError:  # app older than backend.plugin_api
+        from backend.agent.coding_agents.proc_exec import ProcResult
     def process(**kw):
         if via == "signal":
             return ProcResult(returncode=4, stderr_tail="CURSOR_AUTH_FAILED")
@@ -722,7 +779,10 @@ def test_failed_turn_names_a_reason_never_the_text(tmp_path, native_launch, monk
     assert proc.returncode == 1 and MARKER not in proc.stdout + proc.stderr
     assert (f"CURSOR_REASON:{reason}" in proc.stderr) == bool(reason)
 
-    from backend.agent.coding_agents.proc_exec import ProcResult
+    try:
+        from backend.plugin_api import ProcResult
+    except ImportError:  # app older than backend.plugin_api
+        from backend.agent.coding_agents.proc_exec import ProcResult
     monkeypatch.setattr(adapter, "run_streaming_process",
                         lambda **kw: ProcResult(returncode=1, stderr_tail=proc.stderr))
     result = native_launch("s")
@@ -732,7 +792,10 @@ def test_failed_turn_names_a_reason_never_the_text(tmp_path, native_launch, monk
 
 
 def test_done_error_reason_reaches_the_turn(native_launch, monkeypatch):
-    from backend.agent.coding_agents.proc_exec import ProcResult
+    try:
+        from backend.plugin_api import ProcResult
+    except ImportError:  # app older than backend.plugin_api
+        from backend.agent.coding_agents.proc_exec import ProcResult
     def process(**kw):
         kw["on_line"](json.dumps({"type": "done", "status": "error",
                                   "error": {"message": MARKER, "reason": "model_not_found"}}))

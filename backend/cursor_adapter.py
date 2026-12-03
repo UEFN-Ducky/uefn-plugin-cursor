@@ -21,15 +21,32 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlsplit
 
-from backend.agent.coding_agents.base import (
-    CodingAgentCapabilities,
-    CodingAgentInfo,
-    CodingAgentLaunchResult,
-    which_cli,
-)
-from backend.agent.coding_agents.mcp_inject import coding_agents_tmp_dir
-from backend.agent.coding_agents.proc_exec import run_streaming_process
-from backend.agent.coding_agents.settings_helpers import coding_agent_cfg
+try:
+    from backend.plugin_api import (
+        CodingAgentCapabilities,
+        CodingAgentInfo,
+        CodingAgentLaunchResult,
+        which_cli,
+    )
+except ImportError:  # app older than backend.plugin_api
+    from backend.agent.coding_agents.base import (
+        CodingAgentCapabilities,
+        CodingAgentInfo,
+        CodingAgentLaunchResult,
+        which_cli,
+    )
+try:
+    from backend.plugin_api import coding_agents_tmp_dir
+except ImportError:  # app older than backend.plugin_api
+    from backend.agent.coding_agents.mcp_inject import coding_agents_tmp_dir
+try:
+    from backend.plugin_api import run_streaming_process
+except ImportError:  # app older than backend.plugin_api
+    from backend.agent.coding_agents.proc_exec import run_streaming_process
+try:
+    from backend.plugin_api import coding_agent_cfg
+except ImportError:  # app older than backend.plugin_api
+    from backend.agent.coding_agents.settings_helpers import coding_agent_cfg
 from .cursor_effort import (
     model_params,
     row_supports_thinking_effort,
@@ -127,7 +144,10 @@ def is_limit_error(text: str) -> bool:
 def _next_account_env(env: dict[str, str]) -> dict[str, str] | None:
     """Report the running account full; launch env for the next one, None if none is left."""
     try:
-        from backend.agent import accounts
+        try:
+            from backend.plugin_api import accounts
+        except ImportError:  # app older than backend.plugin_api
+            from backend.agent import accounts
 
         before = accounts.current_account("cursor")
         accounts.report_limit("cursor", before)
@@ -148,7 +168,10 @@ def _account_auth(env: dict[str, str] | None) -> tuple[str, str]:
         return "", login_dir
     key = str(env.get("CURSOR_API_KEY") or "")
     if not key:
-        from backend.agent.secrets import get_key
+        try:
+            from backend.plugin_api import get_key
+        except ImportError:  # app older than backend.plugin_api
+            from backend.agent.secrets import get_key
 
         key = get_key("cursor") or ""
     return key, ""
@@ -827,7 +850,10 @@ class _CursorStreamState:
         }
         if not failed:
             try:
-                from frontend.ui_web.verse_editor.agent_sync import file_edit_meta_for_stream
+                try:
+                    from backend.plugin_api import file_edit_meta_for_stream
+                except ImportError:  # app older than backend.plugin_api
+                    from frontend.ui_web.verse_editor.agent_sync import file_edit_meta_for_stream
 
                 file_edit = file_edit_meta_for_stream(name, args, result_text)
                 if file_edit:
@@ -963,7 +989,10 @@ class _CursorStreamState:
                 "started_wall": time.time(),
             }
             try:
-                from frontend.ui_web.verse_editor.agent_sync import seed_before_edit
+                try:
+                    from backend.plugin_api import seed_before_edit
+                except ImportError:  # app older than backend.plugin_api
+                    from frontend.ui_web.verse_editor.agent_sync import seed_before_edit
 
                 seed_before_edit(name, args)
             except Exception:
@@ -983,7 +1012,10 @@ class _CursorStreamState:
                     "started_wall": time.time(),
                 }
                 try:
-                    from frontend.ui_web.verse_editor.agent_sync import seed_before_edit
+                    try:
+                        from backend.plugin_api import seed_before_edit
+                    except ImportError:  # app older than backend.plugin_api
+                        from frontend.ui_web.verse_editor.agent_sync import seed_before_edit
 
                     seed_before_edit(name, args)
                 except Exception:
@@ -1026,7 +1058,10 @@ class _CursorStreamState:
         if prefer_step_window and self._last_step_context_tokens > 0:
             context_tokens = self._last_step_context_tokens
         elif prefer_step_window:
-            from frontend.ui_web.token_usage import estimate_context_window_tokens
+            try:
+                from backend.plugin_api import estimate_context_window_tokens
+            except ImportError:  # app older than backend.plugin_api
+                from frontend.ui_web.token_usage import estimate_context_window_tokens
 
             context_tokens = estimate_context_window_tokens(
                 inp,
@@ -1088,7 +1123,10 @@ def _cursor_sdk_sandbox(*, force: bool = False) -> tuple[Path | None, bool]:
     is already on disk. npm runs only when that tree is missing, or when
     ``force`` asks for a refresh (plugin update).
     """
-    from frontend.settings import default_app_data_dir
+    try:
+        from backend.plugin_api import default_app_data_dir
+    except ImportError:  # app older than backend.plugin_api
+        from frontend.settings import default_app_data_dir
 
     root = default_app_data_dir() / "coding_agents" / "cursor_sdk"
     root.mkdir(parents=True, exist_ok=True)
@@ -1179,7 +1217,10 @@ _models_refresh_inflight = False
 
 
 def _models_cache_path() -> Path:
-    from frontend.settings import default_app_data_dir
+    try:
+        from backend.plugin_api import default_app_data_dir
+    except ImportError:  # app older than backend.plugin_api
+        from frontend.settings import default_app_data_dir
 
     return default_app_data_dir() / "coding_agents" / "cursor_models.json"
 
@@ -1319,7 +1360,10 @@ def _fetch_models_via_sdk(api_key: str) -> list[dict[str, Any]] | None:
 def _model_infos_from_rows(rows: list[dict[str, Any]]) -> list[Any]:
     from dataclasses import fields
 
-    from backend.agent.model_fetch import ModelInfo
+    try:
+        from backend.plugin_api import ModelInfo
+    except ImportError:  # app older than backend.plugin_api
+        from backend.agent.model_fetch import ModelInfo
 
     out: list[Any] = []
     names = {f.name for f in fields(ModelInfo)}
@@ -1345,7 +1389,10 @@ def _publish_cached_models() -> None:
     if not infos:
         return
     try:
-        from frontend.ui_web import panel_api as pa
+        try:
+            from backend.plugin_api import panel_api as pa
+        except ImportError:  # app older than backend.plugin_api
+            from frontend.ui_web import panel_api as pa
 
         pa._model_cache["cursor"] = list(infos)
         pa._save_model_cache_to_disk()
@@ -1353,7 +1400,10 @@ def _publish_cached_models() -> None:
     except Exception:
         pass
     try:
-        from backend.agent.coding_agents.base import invalidate_detect_cache, kick_detect_refresh
+        try:
+            from backend.plugin_api import invalidate_detect_cache, kick_detect_refresh
+        except ImportError:  # app older than backend.plugin_api
+            from backend.agent.coding_agents.base import invalidate_detect_cache, kick_detect_refresh
 
         invalidate_detect_cache()
         kick_detect_refresh()
@@ -1371,7 +1421,10 @@ def _fetch_live_models(api_key: str) -> list[dict[str, Any]] | None:
 
     Does not run npm. A missing SDK must not block the picker.
     """
-    from frontend.settings import default_app_data_dir
+    try:
+        from backend.plugin_api import default_app_data_dir
+    except ImportError:  # app older than backend.plugin_api
+        from frontend.settings import default_app_data_dir
 
     root = default_app_data_dir() / "coding_agents" / "cursor_sdk"
     if _sdk_package_dir(root).is_dir():
@@ -1494,7 +1547,10 @@ class CursorAdapter:
     )
 
     def detect(self, settings: Any) -> CodingAgentInfo:
-        from backend.agent.secrets import get_key, has_key
+        try:
+            from backend.plugin_api import get_key, has_key
+        except ImportError:  # app older than backend.plugin_api
+            from backend.agent.secrets import get_key, has_key
 
         cfg = coding_agent_cfg(settings, self.id)
         enabled = bool(cfg.get("enabled", True))
@@ -1810,7 +1866,10 @@ class CursorAdapter:
             (config / "mcp.json").write_text(json.dumps({"mcpServers": servers}), encoding="utf-8")
             if login_dir:
                 # The chat's own folder keeps its mcp.json; its sign-in comes from the account.
-                from backend.agent.accounts import share_config
+                try:
+                    from backend.plugin_api import share_config
+                except ImportError:  # app older than backend.plugin_api
+                    from backend.agent.accounts import share_config
                 share_config(Path(login_dir), config, files=ACCOUNT_AUTH_FILES)
             cli_env = {**env, "CURSOR_CONFIG_DIR": str(config), "CURSOR_API_KEY": key}
             cli_env.pop(ACCOUNT_DIR_ENV, None)
@@ -1902,7 +1961,10 @@ class CursorAdapter:
                 f"Ducky's `view_image` tool (pass the absolute path):\n{listed}"
             )
         try:
-            from frontend.ui_web.conversation_attachments import chat_attachments_dir
+            try:
+                from backend.plugin_api import chat_attachments_dir
+            except ImportError:  # app older than backend.plugin_api
+                from frontend.ui_web.conversation_attachments import chat_attachments_dir
 
             captures = chat_attachments_dir(conv_id, create=True)
         except Exception:

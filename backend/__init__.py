@@ -21,7 +21,10 @@ def _test_key(api_key: str) -> dict[str, Any]:
 
 
 def _complete_one_shot(*, model: str, system: str, user: str) -> str:
-    from backend.agent.secrets import get_key, has_key
+    try:
+        from backend.plugin_api import get_key, has_key
+    except ImportError:  # app older than backend.plugin_api
+        from backend.agent.secrets import get_key, has_key
 
     from .cursor_adapter import CursorAdapter
 

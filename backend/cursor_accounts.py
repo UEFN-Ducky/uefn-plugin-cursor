@@ -17,7 +17,10 @@ from .cursor_adapter import ACCOUNT_DIR_ENV, find_agent_cli
 
 
 def _kind(config_dir: Any) -> str:
-    from backend.agent.accounts import list_accounts
+    try:
+        from backend.plugin_api import list_accounts
+    except ImportError:  # app older than backend.plugin_api
+        from backend.agent.accounts import list_accounts
 
     aid = Path(config_dir).name
     return next((a["kind"] for a in list_accounts("cursor") if a["id"] == aid), "key")
@@ -25,7 +28,10 @@ def _kind(config_dir: Any) -> str:
 
 def account_env(config_dir: Any) -> dict[str, str]:
     """Key account → its CURSOR_API_KEY; sign-in account → its CLI folder for the adapter."""
-    from backend.agent.accounts import account_key
+    try:
+        from backend.plugin_api import account_key
+    except ImportError:  # app older than backend.plugin_api
+        from backend.agent.accounts import account_key
 
     if _kind(config_dir) == "login":
         return {ACCOUNT_DIR_ENV: str(config_dir)}
