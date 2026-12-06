@@ -838,7 +838,8 @@ class _CursorStreamState:
         if not isinstance(args, dict):
             args = {}
         started = float(info.get("started_at") or 0.0)
-        ms = int((time.monotonic() - started) * 1000) if started else 0
+        ended = float(info.get("ended_at") or 0.0) or time.monotonic()
+        ms = max(1, int(round((ended - started) * 1000))) if started > 0 else 0
         status = "error" if failed else "success"
         tool_payload: dict[str, Any] = {
             "name": name,
@@ -886,16 +887,23 @@ class _CursorStreamState:
         if tool_id == self._shown_tool:
             self._push_tool_done(tool_id, failed=failed, result_text=result_text)
             self._shown_tool = None
-            if self._tool_queue:
-                self._push_tool_start(self._tool_queue.pop(0))
-            return
-        if tool_id in self._tool_queue:
-            self._tool_queue.remove(tool_id)
+            self._show_next_queued()
+        elif tool_id in self._tool_queue and tool_id in self._tools:
+            # Resolved before the open chip: hold until its turn so the open chip
+            # keeps its positional pair and never gets orphaned.
+            self._tools[tool_id]["held"] = (failed, result_text)
+            self._tools[tool_id]["ended_at"] = time.monotonic()
+
+    def _show_next_queued(self) -> None:
+        while self._shown_tool is None and self._tool_queue:
+            tool_id = self._tool_queue.pop(0)
+            if tool_id not in self._tools:
+                continue
             self._push_tool_start(tool_id)
-            self._shown_tool = None
-            self._push_tool_done(tool_id, failed=failed, result_text=result_text)
-            if self._tool_queue and self._shown_tool is None:
-                self._push_tool_start(self._tool_queue.pop(0))
+            held = self._tools.get(tool_id, {}).get("held")
+            if held:
+                self._push_tool_done(tool_id, failed=held[0], result_text=held[1])
+                self._shown_tool = None
 
     def finish_unresolved_tools(self, *, cancelled: bool) -> None:
         note = (
@@ -910,7 +918,9 @@ class _CursorStreamState:
                 continue
             if tool_id != self._shown_tool:
                 self._push_tool_start(tool_id)
-            self._push_tool_done(tool_id, failed=True, result_text=note)
+            held = self._tools[tool_id].get("held")
+            failed, text = held if held else (True, note)
+            self._push_tool_done(tool_id, failed=failed, result_text=text)
             self._shown_tool = None
 
     def _emit(self, event: dict[str, Any]) -> None:
@@ -1519,12 +1529,26 @@ def _disable_project_mcps(cli, cwd, env):
             pass
 
 
+_SNAPSHOT_SKIP_DIRS = frozenset({
+    ".git",
+    "Saved",
+    "Intermediate",
+    "DerivedDataCache",
+    "Binaries",
+    "node_modules",
+    ".venv",
+    "__pycache__",
+    ".pytest_cache",
+    ".ruff_cache",
+})
+
+
 def _project_snapshot(cwd):
-    """Track existing, added and removed project files; git metadata is excluded."""
+    """Track existing, added and removed project files; git and heavy build/cache dirs excluded."""
     root = Path(cwd)
     snapshot = {}
     for directory, dirs, files in os.walk(root, onerror=lambda error: (_ for _ in ()).throw(error)):
-        dirs[:] = [d for d in dirs if d != ".git"]
+        dirs[:] = [d for d in dirs if d not in _SNAPSHOT_SKIP_DIRS]
         for name in files:
             path = Path(directory) / name
             stat = path.stat()
@@ -1881,7 +1905,7 @@ class CursorAdapter:
         proc = None
         error = ""
         try:
-            push({"type": "status", "text": f"Starting Cursor {mode.title()}?", "conv_id": conv_id, "run_id": run_id})
+            push({"type": "status", "text": f"Starting Cursor {mode.title()}…", "conv_id": conv_id, "run_id": run_id})
             proc = run_streaming_process(argv=argv, cwd=cwd, env_extra=cli_env,
                 conv_id=conv_id, on_line=on_line, timeout_s=timeout_s, cancel=cancel)
         except Exception:
