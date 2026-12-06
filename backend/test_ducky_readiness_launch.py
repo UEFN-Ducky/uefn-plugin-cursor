@@ -246,6 +246,47 @@ def test_sdk_failure_boundaries(tmp_path, monkeypatch, launch, session, boundary
     assert not list(tmp_path.glob("cursor-sdk-*.json"))
 
 
+def test_runner_keeps_later_shorter_thoughts(tmp_path):
+    """Step 2's thinking is shorter than step 1's: it still shows, and nothing doubles."""
+    node = shutil.which("node")
+    assert node, "Node is required to exercise the embedded runner"
+    package = tmp_path / "node_modules" / "@cursor" / "sdk"
+    package.mkdir(parents=True)
+    (package / "package.json").write_text('{"type":"module","exports":"./index.js"}', encoding="utf-8")
+    stub = """
+export class AgentNotFoundError extends Error {}
+const agent = {agentId:"a", close(){}, async send(prompt, o) {
+  o.onDelta({update:{type:"thinking-delta", text:"Long first thought about a.py"}});
+  o.onDelta({update:{type:"tool-call-started", callId:"c1", toolCall:{name:"read", args:{path:"a.py"}}}});
+  o.onDelta({update:{type:"thinking-delta", text:"Now b"}});
+  return {async *stream(){
+    yield {type:"thinking", text:"Long first thought about a.py"};
+    yield {type:"thinking", text:"Now b.py"};
+    yield {type:"tool_call", call_id:"c2", name:"grep", status:"running", args:{pattern:"x"}};
+    yield {type:"thinking", text:"Last"};
+  }, async wait(){return {status:"finished", result:""}}};
+}};
+export const Agent = { async create() { return agent; }, async resume() { return agent; } };
+"""
+    (package / "index.js").write_text(stub, encoding="utf-8")
+    (tmp_path / "runner.mjs").write_text(adapter._CURSOR_SDK_RUNNER, encoding="utf-8")
+    config = tmp_path / "config.json"
+    config.write_text(json.dumps(dict(cmd="prompt", model="auto", apiKey="test", cwd=str(tmp_path), prompt="p",
+                                      mcpServers=VALID["mcpServers"], agentId="")), encoding="utf-8")
+    result = subprocess.run([node, str(tmp_path / "runner.mjs"), str(config)], cwd=tmp_path,
+                            capture_output=True, text=True, timeout=10)
+    events = [json.loads(line) for line in result.stdout.splitlines() if line.startswith("{")]
+    thoughts = [e["text"] for e in events if e.get("type") == "thinking"]
+    assert thoughts == ["Long first thought about a.py", "Now b", ".py", "Last"], result.stderr
+
+
+def test_persisted_thinking_has_a_duration():
+    state = adapter._CursorStreamState("c", "r", lambda e: None)
+    state.on_line(json.dumps({"type": "thinking", "text": "Plan"}))
+    blocks = state.finalize_blocks()
+    assert blocks[0]["text"] == "Plan" and blocks[0]["duration_ms"] >= 1
+
+
 # Execute the real embedded runner against a local stub module, never the vendor
 # SDK. This verifies ordering/no replay without a network call or npm install.
 @pytest.mark.parametrize("case", ["fresh", "resumed", "not_found", "network", "unknown", "abort", "missing", "create_error"])

@@ -500,8 +500,24 @@ async function main() {
   emit({ type: "meta", agentId, resumed });
 
   const prompt = String(cfg.prompt || "");
-  let assistantLen = 0;
-  let thinkingLen = 0;
+  // Text already sent this turn (all) and since the last tool call (step). The stream
+  // repeats each step's full text; a turn-wide length counter dropped every later step
+  // shorter than the first.
+  const sent = { thinking: { all: "", step: "" }, text_delta: { all: "", step: "" } };
+  const sendText = (kind, t) => {
+    sent[kind].all += t;
+    sent[kind].step += t;
+    emit({ type: kind, text: t });
+  };
+  const sendUnseen = (kind, full) => {
+    const s = sent[kind];
+    if (!full || s.all.includes(full)) return;
+    sendText(kind, s.step && full.startsWith(s.step) ? full.slice(s.step.length) : full);
+  };
+  const newStep = () => {
+    sent.thinking.step = "";
+    sent.text_delta.step = "";
+  };
   const seenToolStarts = new Set();
   const seenToolDones = new Set();
 
@@ -511,16 +527,13 @@ async function main() {
     if (!update || typeof update !== "object") return;
     const utype = String(update.type || "");
     if (utype === "text-delta" && update.text) {
-      const t = String(update.text);
-      assistantLen += t.length;
-      emit({ type: "text_delta", text: t });
+      sendText("text_delta", String(update.text));
     } else if (utype === "thinking-delta" && update.text) {
-      const t = String(update.text);
-      thinkingLen += t.length;
-      emit({ type: "thinking", text: t });
+      sendText("thinking", String(update.text));
     } else if (utype === "tool-call-started" || utype === "partial-tool-call") {
       const tc = update.toolCall;
       const callId = String(update.callId || "");
+      if (utype === "tool-call-started") newStep();
       if (utype === "tool-call-started" && callId) seenToolStarts.add(callId);
       emit({
         type: "tool_call",
@@ -573,21 +586,13 @@ async function main() {
       continue;
     }
     if (etype === "thinking") {
-      const text = String(event.text || "");
-      if (text.length > thinkingLen) {
-        emit({ type: "thinking", text: text.slice(thinkingLen) });
-        thinkingLen = text.length;
-      }
+      sendUnseen("thinking", String(event.text || ""));
     } else if (etype === "assistant") {
       const parts = [];
       for (const block of (event.message && event.message.content) || []) {
         if (block && block.type === "text" && block.text) parts.push(String(block.text));
       }
-      const full = parts.join("");
-      if (full.length > assistantLen) {
-        emit({ type: "text_delta", text: full.slice(assistantLen) });
-        assistantLen = full.length;
-      }
+      sendUnseen("text_delta", parts.join(""));
     } else if (etype === "tool_call") {
       const callId = String(event.call_id || event.callId || "");
       const status = String(event.status || "");
@@ -599,6 +604,7 @@ async function main() {
       if (status === "running" || status === "pending") {
         if (callId && seenToolStarts.has(callId)) continue;
         if (callId) seenToolStarts.add(callId);
+        newStep();
         emit({
           type: "tool_call",
           call_id: callId,
@@ -632,7 +638,7 @@ async function main() {
   reportDuckyFailure(err);
   const usage = (result && result.usage) || null;
 
-  if (text.trim() && assistantLen === 0) {
+  if (text.trim() && !sent.text_delta.all) {
     emit({ type: "text_delta", text: text });
   }
 
@@ -759,6 +765,7 @@ class _CursorStreamState:
         self.blocks: list[dict[str, Any]] = []
         self._seg_text: list[str] = []
         self._seg_thinking: list[str] = []
+        self._thinking_started = 0.0
         self._tools: dict[str, dict[str, Any]] = {}
         self._shown_tool: str | None = None
         self._tool_queue: list[str] = []
@@ -797,11 +804,15 @@ class _CursorStreamState:
         self._delta_last_flush = time.monotonic()
         self._emit({"type": self._delta_kind, "text": text})
 
-    def _flush_segments(self) -> None:
+    def _take_thinking(self) -> None:
         thinking = "".join(self._seg_thinking).strip()
         if thinking:
-            self.blocks.append({"type": "thinking", "text": thinking})
+            ms = int((time.monotonic() - self._thinking_started) * 1000)
+            self.blocks.append({"type": "thinking", "text": thinking, "duration_ms": max(ms, 1)})
         self._seg_thinking = []
+
+    def _flush_segments(self) -> None:
+        self._take_thinking()
         text = "".join(self._seg_text).strip()
         if text:
             self.blocks.append({"type": "text", "text": text})
@@ -811,10 +822,7 @@ class _CursorStreamState:
         return "".join(self._seg_text).strip()
 
     def finalize_blocks(self) -> list[dict[str, Any]]:
-        thinking = "".join(self._seg_thinking).strip()
-        if thinking:
-            self.blocks.append({"type": "thinking", "text": thinking})
-            self._seg_thinking = []
+        self._take_thinking()
         return self.blocks
 
     def _push_tool_start(self, tool_id: str) -> None:
@@ -958,6 +966,8 @@ class _CursorStreamState:
         elif kind == "thinking":
             text = str(data.get("text") or "")
             if text:
+                if not self._seg_thinking:
+                    self._thinking_started = time.monotonic()
                 self._seg_thinking.append(text)
                 self._queue_delta("thinking", text)
         elif kind == "text_delta":
