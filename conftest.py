@@ -8,6 +8,7 @@ module cached the port first (a runner that imported the app before pytest).
 import errno
 import os
 import socket
+import sys
 
 _LIVE_PORTS = (4199, 4200)  # the Ducky window's panel server, the UEFN editor listener
 _LOOPBACK = ("127.0.0.1", "localhost", "::1", "0.0.0.0", "::")
@@ -49,3 +50,15 @@ def _guarded_connect_ex(self, address):
 
 socket.socket.connect = _guarded_connect
 socket.socket.connect_ex = _guarded_connect_ex
+
+import backend as _app_backend  # noqa: E402  the app's (pytest.ini pythonpath)
+
+
+def pytest_collectstart(collector):
+    # pytest names backend/test_x.py `backend.test_x`; with nothing loaded under `backend` it
+    # binds the name to this plugin's folder and the app's backend.* stops importing.
+    sys.modules["backend"] = _app_backend
+
+
+def pytest_runtest_setup(item):
+    sys.modules["backend"] = _app_backend
